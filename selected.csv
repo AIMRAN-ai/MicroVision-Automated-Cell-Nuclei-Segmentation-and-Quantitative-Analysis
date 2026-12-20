@@ -1,0 +1,4 @@
+method,sigma,area_min,parameter
+Watershed,1,30,10
+Otsu,1,30,0
+Adaptive,1,60,101

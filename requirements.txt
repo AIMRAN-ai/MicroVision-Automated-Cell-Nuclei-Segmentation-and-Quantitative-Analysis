@@ -1,0 +1,8 @@
+numpy==2.3.5
+scipy==1.17.0
+scikit-image==0.25.2
+opencv-python-headless==4.13.0.92
+matplotlib==3.10.8
+pandas==2.2.3
+reportlab==4.4.9
+pytest>=8
