@@ -1,22 +1,77 @@
-# MicroVision | Nucleus segmentation in fluorescence microscopy
+# MicroVision | Counting nuclei in fluorescence images
 
-How do noise and uneven illumination affect the accuracy of automated nucleus segmentation? MicroVision compares three classical image-processing methods on annotated fluorescence images from [BBBC039](https://bbbc.broadinstitute.org/BBBC039). The entire benchmark runs on a CPU.
+**Watershed reduced mean absolute count error by 55.5%** across 20 held-out [BBBC039](https://bbbc.broadinstitute.org/BBBC039) fields. It counted more accurately than Otsu on 19 of 20 fields, even though both identified the same foreground pixels.
 
-[Read the report](report/MicroVision_Report.pdf) · [Open the notebook](notebooks/MicroVision.ipynb) · [Explore the results](results/metrics/summary.csv) · [Reproduce the study](#reproduce-on-cpu)
-
-**Key finding.** On 20 held-out images without added distortion, watershed reduced mean absolute count error by **55.5%** compared with Otsu, from 23.35 to 10.40 nuclei per image. Both methods achieved the same foreground Dice score of 0.949. The difference came from how they separated touching nuclei.
+[View the report](report/MicroVision_Report.pdf) · [Open the notebook](notebooks/MicroVision.ipynb) · [Browse 780 evaluations](results/metrics/test.csv) · [Reproduce on CPU](#reproduce-on-cpu)
 
 ## One image, three different counts
 
-![A U2OS field before and after smoothing, its reference mask and the three segmentation outputs](results/figures/01_pipeline.png)
+![Field K03, site 5 with original image, smoothed image, reference and three segmentation outputs](results/figures/01_pipeline.png)
 
-The reference annotation for field K03, site 5 contains **139 nuclei**. Otsu found 106, adaptive thresholding found 114 and watershed found 127. Colors distinguish labeled objects within each panel and may repeat.
+| Field K03, site 5 | Reference | Watershed | Adaptive | Otsu |
+|---|---:|---:|---:|---:|
+| Nuclei | 139 | 127 | 114 | 106 |
+| Count shortfall | — | 12 | 25 | 33 |
 
-Adaptive thresholding had the highest foreground Dice on this image (0.957), yet watershed came closest to the reference count. To understand why, look at the boundaries inside the circled regions.
+Colors distinguish objects within each panel and may repeat. Adaptive thresholding had the highest foreground Dice on this image (0.957), yet watershed came closest to the reference count.
 
 ![In the top row watershed separates a pair merged by Otsu. In the bottom row it splits a single nucleus.](results/figures/06_failures.png)
 
 In the upper row, Otsu treats two touching nuclei as one connected object. Watershed places a boundary between them. In the lower row, the same procedure divides a single annotated nucleus into two. A pixel-overlap score cannot detect either change when all foreground pixels remain in place.
+
+## Results on held-out images
+
+### Clean images · 2,219 annotated nuclei
+
+Higher overlap and F1 scores are better. Count error measures the average number of nuclei by which each estimate differs from the reference.
+
+| Method | Dice ↑ | IoU ↑ | Instance F1 ↑ | Mean absolute count error ↓ |
+|---|---:|---:|---:|---:|
+| Watershed | 0.949 | 0.903 | **0.894** | **10.40** |
+| Otsu | 0.949 | 0.903 | 0.827 | 23.35 |
+| Adaptive | 0.807 | 0.727 | 0.701 | 38.65 |
+
+Watershed had lower absolute count error than Otsu on **19 of 20** clean fields. The two methods used identical foreground masks throughout the experiment, which explains why their Dice and IoU values coincide. The [field-level results](results/metrics/per_image.csv) show how the differences vary across images.
+
+### Response to noise and uneven illumination
+
+![Mean instance F1 and absolute count error under Gaussian noise and increasing left-edge attenuation, with 95% bootstrap intervals](results/figures/05_instances.png)
+
+| Method | Clean F1 | F1 at noise SD 0.10 | F1 at 60% attenuation |
+|---|---:|---:|---:|
+| Watershed | 0.894 | **0.879** | **0.847** |
+| Otsu | 0.827 | 0.818 | 0.788 |
+| Adaptive | 0.701 | 0.583 | 0.702 |
+
+**Noise.** Adaptive thresholding showed the largest decline. At noise SD 0.10, its mean instance F1 fell by 0.118 and its mean absolute count error rose from 38.65 to 81.50 nuclei per field. Watershed retained the highest F1, although Otsu showed a slightly smaller drop from its own baseline.
+
+**Uneven illumination.** Adaptive F1 remained nearly unchanged at 60% attenuation. The paired change was +0.001, with a 95% interval from −0.002 to +0.003. Watershed F1 declined by 0.047, with a 95% interval for the change from −0.063 to −0.031. Its final score still exceeded the other two methods.
+
+**Uncertainty.** Shaded bands show pointwise 95% percentile bootstrap intervals. The analysis resampled 20 fields with replacement 2,000 times using seed 42. Each paired comparison uses the same fields for the perturbed and clean measurements. The [summary table](results/metrics/summary.csv) includes means, standard deviations and intervals for both means and paired changes.
+
+| Gaussian noise | Uneven illumination |
+|---|---|
+| ![Dice under noise](results/figures/03_noise.png) | ![Dice under uneven illumination](results/figures/04_gradient.png) |
+
+### Individual nuclei
+
+The first three reference nuclei in field K03, site 5 illustrate how size and shape vary within a single image.
+
+| Label | Area (px²) | Perimeter (px) | Eccentricity | Circularity |
+|---:|---:|---:|---:|---:|
+| 1 | 598.0 | 93.60 | 0.780 | 0.858 |
+| 2 | 33.0 | 21.66 | 0.914 | 0.884 |
+| 3 | 57.0 | 29.31 | 0.870 | 0.834 |
+
+[Preview 10 rows](results/metrics/nuclei_sample.csv) · [Download all 89,702 measurements (CSV.gz)](https://raw.githubusercontent.com/AIMRAN-ai/MicroVision-Automated-Cell-Nuclei-Segmentation-and-Quantitative-Analysis/main/results/metrics/nuclei.csv.gz)
+
+## Conclusions and limitations
+
+For counting nuclei in these fields, watershed was the strongest of the three tested configurations. Adaptive thresholding was the most stable under the simulated gradient, but its lower baseline accuracy limited its usefulness here. The choice of metric matters whenever individual objects touch.
+
+The experiment covers a small subset of one cell line. Gaussian noise and a single horizontal gradient capture only part of the variation seen in microscope acquisitions. The intervals reflect field sampling with the chosen settings held fixed. They do not capture uncertainty from parameter selection or changes in microscope, stain or cell type.
+
+A follow-up experiment could compare the same frozen methods with and without flat-field correction on new fields acquired under measured illumination profiles.
 
 ## Study design
 
@@ -79,47 +134,9 @@ For instance F1, each predicted nucleus can match at most one reference nucleus 
 
 The pipeline also records area, perimeter, eccentricity and circularity for each labeled object. These measurements support follow-up morphology analysis. The benchmark evaluates segmentation and counting accuracy only.
 
-## Results on held-out images
-
-### Baseline accuracy
-
-| Method | Dice ↑ | IoU ↑ | Instance F1 ↑ | Mean absolute count error ↓ |
-|---|---:|---:|---:|---:|
-| Watershed | 0.949 | 0.903 | **0.894** | **10.40** |
-| Otsu | 0.949 | 0.903 | 0.827 | 23.35 |
-| Adaptive | 0.807 | 0.727 | 0.701 | 38.65 |
-
-Watershed had lower absolute count error than Otsu on **19 of 20** clean fields. The two methods used identical foreground masks throughout the experiment, which explains why their Dice and IoU values coincide. The [field-level results](results/metrics/per_image.csv) show how the differences vary across images.
-
-### Response to noise and uneven illumination
-
-![Mean instance F1 and absolute count error under Gaussian noise and increasing left-edge attenuation, with 95% bootstrap intervals](results/figures/05_instances.png)
-
-| Method | Clean F1 | F1 at noise SD 0.10 | F1 at 60% attenuation |
-|---|---:|---:|---:|
-| Watershed | 0.894 | **0.879** | **0.847** |
-| Otsu | 0.827 | 0.818 | 0.788 |
-| Adaptive | 0.701 | 0.583 | 0.702 |
-
-**Noise.** Adaptive thresholding showed the largest decline. At noise SD 0.10, its mean instance F1 fell by 0.118 and its mean absolute count error rose from 38.65 to 81.50 nuclei per field. Watershed retained the highest F1, although Otsu showed a slightly smaller drop from its own baseline.
-
-**Uneven illumination.** Adaptive F1 remained nearly unchanged at 60% attenuation. The paired change was +0.001, with a 95% interval from −0.002 to +0.003. Watershed F1 declined by 0.047, with a 95% interval for the change from −0.063 to −0.031. Its final score still exceeded the other two methods.
-
-**Uncertainty.** Shaded bands show pointwise 95% percentile bootstrap intervals. The analysis resampled 20 fields with replacement 2,000 times using seed 42. Each paired comparison uses the same fields for the perturbed and clean measurements. The [summary table](results/metrics/summary.csv) includes means, standard deviations and intervals for both means and paired changes.
-
-Additional figures show [Dice under noise](results/figures/03_noise.png) and [Dice under uneven illumination](results/figures/04_gradient.png).
-
-## Conclusions and limitations
-
-For counting nuclei in these fields, watershed was the strongest of the three tested configurations. Adaptive thresholding was the most stable under the simulated gradient, but its lower baseline accuracy limited its usefulness here. The choice of metric matters whenever individual objects touch.
-
-The experiment covers a small subset of one cell line. Gaussian noise and a single horizontal gradient capture only part of the variation seen in microscope acquisitions. The intervals reflect field sampling with the chosen settings held fixed. They do not capture uncertainty from parameter selection or changes in microscope, stain or cell type.
-
-A follow-up experiment could compare the same frozen methods with and without flat-field correction on new fields acquired under measured illumination profiles.
-
 ## Reproduce on CPU
 
-**Google Colab** — Open [Colab](https://colab.research.google.com/), upload the notebook from the extracted project and choose a CPU runtime. Run all cells and upload the project ZIP when prompted. The notebook installs the requirements and runs the benchmark in subprocesses. Download the results folder before ending the session if you want to keep new outputs.
+**Google Colab** — [Open the notebook in Colab](https://colab.research.google.com/github/AIMRAN-ai/MicroVision-Automated-Cell-Nuclei-Segmentation-and-Quantitative-Analysis/blob/main/notebooks/MicroVision.ipynb) and choose a CPU runtime. Run all cells and upload the [project ZIP](https://github.com/AIMRAN-ai/MicroVision-Automated-Cell-Nuclei-Segmentation-and-Quantitative-Analysis/archive/refs/heads/main.zip) when prompted. The notebook installs the requirements and runs the benchmark in subprocesses. Download the results folder before ending the session if you want to keep new outputs.
 
 **Local** — Use Python 3.12 in the project root. The commands below use a POSIX shell.
 
@@ -144,7 +161,7 @@ The first run retrieves [images](https://data.broadinstitute.org/bbbc/BBBC039/im
 | [Python modules](src) | Data loading, perturbations, segmentation, evaluation, experiment orchestration and figure generation |
 | [Tests](tests/test_pipeline.py) | Mask decoding, one-to-one matching, empty predictions, touching nuclei and repeatable perturbations |
 | [Raw evaluation table](results/metrics/test.csv) | One row per field, input variant and method |
-| [Per-object measurements](results/metrics/nuclei.csv.gz) | Compressed CSV with predicted objects and one set of reference objects per field |
+| [Per-object preview](results/metrics/nuclei_sample.csv) | First 10 rows of the [full compressed CSV](https://raw.githubusercontent.com/AIMRAN-ai/MicroVision-Automated-Cell-Nuclei-Segmentation-and-Quantitative-Analysis/main/results/metrics/nuclei.csv.gz) |
 | [Figures](results/figures) | Six PNG figures at 300 dpi |
 | [Research report](report/MicroVision_Report.pdf) | Three-page summary of the design, results and limitations |
 
@@ -157,4 +174,4 @@ The compressed nuclei table contains one row per predicted object plus reference
 - [Broad Bioimage Benchmark Collection, BBBC039](https://bbbc.broadinstitute.org/BBBC039). U2OS DNA-channel fields, annotations and official partitions. The illustrated crops and derived masks use these data. See Broad for usage terms.
 - Caicedo et al. (2019). [Evaluation of Deep Learning Strategies for Nucleus Segmentation in Fluorescence Images](https://pmc.ncbi.nlm.nih.gov/articles/PMC6771982/). Cytometry Part A, 95, 952–965.
 
-Independent educational research project. No laboratory affiliation or endorsement is implied. 
+Independent educational research project. No laboratory affiliation or endorsement is implied.
